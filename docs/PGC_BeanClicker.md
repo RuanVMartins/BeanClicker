@@ -18,6 +18,7 @@ Versão 1.0 · baseado no modelo *PGC DevOps ONGConecta* (Prof. Camargo), adapta
 | :--- | :---: | :--- | :--- |
 | 16/11/2026 | 1.0 | Elaboração do PGC e configuração inicial do repositório (Aula 1) | Ruan Vitor |
 | 16/11/2026 | 1.1 | Par de revisão confirmado (@xaibelucas com acesso Write) e registro do fluxo de revisão por PR (Issue #1) | Ruan Vitor |
+| 30/11/2026 | 1.2 | Pipelines de CI, CD e Rollback no GitHub Actions, testes automatizados e template de incidente (Issue #13) | Ruan Vitor |
 
 ---
 
@@ -65,7 +66,8 @@ Aplica-se a todos os integrantes da equipe e cobre: o projeto Godot (`game/`), a
 | :--- | :--- |
 | Controle de versão | Git + GitHub |
 | Engine / Build | Godot 4.7 (exportação Windows Desktop) |
-| CI/CD | GitHub Actions (a implantar — Aulas 2 e 3) |
+| CI/CD | GitHub Actions: `ci.yml`, `cd.yml` e `rollback.yml` em `.github/workflows/` |
+| Testes | Executor próprio em GDScript (`game/tests/`), roda no Godot em modo *headless* |
 | Tarefas | GitHub Issues (templates em `.github/ISSUE_TEMPLATE`) |
 | Distribuição | GitHub Releases (`.zip` com `.exe` + `.pck`) |
 | Dependências | Dependabot para as *actions* (a habilitar) |
@@ -91,7 +93,8 @@ Configurados em **Settings → Environments** do GitHub:
 - `game/project.godot` (configuração e versão da engine) e `game/export_presets.cfg` (configuração de build);
 - Assets: imagens (`game/images/`) e sons (`game/*.mp3`), com os arquivos `.import`;
 - Documentação: `README.md`, este PGC e o GDD (`docs/`);
-- Configurações do repositório: `.gitignore`, `.gitattributes`, `.github/` (template de PR, CODEOWNERS, templates de Issue) e, futuramente, `.github/workflows/`.
+- Testes automatizados: `game/tests/` (fora do build exportado);
+- Configurações do repositório: `.gitignore`, `.gitattributes`, `.github/` (template de PR, CODEOWNERS, templates de Issue, `workflows/` e a action `preparar-godot`).
 
 **Não são ICs versionados:** a pasta `.godot/` (cache), builds (`.exe`, `.pck`, `.zip`) e saves locais. Não há segredos no projeto; se surgirem, ficam em GitHub Secrets.
 
@@ -112,18 +115,30 @@ docs/      PGC, GDD e screenshots
 
 ## 5. Integração Contínua (CI)
 
-- Todo PR para a `main` deve passar por revisão do par (1 aprovação) antes do merge.
-- **Planejado (Aula 2):** workflow no GitHub Actions que abre o projeto no Godot em modo *headless* e faz a exportação de teste; o merge só será permitido com o pipeline verde (*status check* obrigatório).
-- **Quality gate inicial:** projeto abre sem erros de script e o build Windows é gerado.
+Todo PR para a `main` dispara o workflow [`ci.yml`](../.github/workflows/ci.yml), com três jobs:
+
+| Job | O que confere |
+| :--- | :--- |
+| Convenções | Branch `feature/<issue>-<descricao>` ou `fix/<issue>-<descricao>`, título em Conventional Commits e `Closes #<n>` na descrição |
+| Testes automatizados | Abre o projeto no Godot 4.7 *headless* (falha se algum script não compilar) e roda `game/tests/run_tests.gd` |
+| Build de teste | Exporta o `.exe` do Windows e guarda como artefato por 7 dias |
+
+- O merge exige o CI verde **e** a aprovação do par (1 aprovação).
+- Para rodar os testes localmente: `godot --headless --path game --script res://tests/run_tests.gd`.
+- Regra nova no jogo vem acompanhada de teste em `game/tests/test_*.gd`.
 
 ## 6. Entrega Contínua (CD)
 
-1. Merge na `main` → build do jogo publicado no ambiente `staging` (artefato para a equipe testar).
-2. Teste manual pela equipe.
-3. Aprovação de @RuanVMartins no ambiente `production`.
-4. Criação da tag `vX.Y.Z` e de uma GitHub Release com o `.zip` do jogo.
+O workflow [`cd.yml`](../.github/workflows/cd.yml) roda a cada merge na `main`:
 
-**Rollback:** a release anterior continua disponível em *Releases*; basta indicar a versão anterior ou reverter o commit por um novo PR.
+1. **Versão:** lê o título do commit (que é o título do PR, por causa do *squash*). `feat` sobe o MINOR, `fix` sobe o PATCH, `!`/`BREAKING CHANGE` sobe o MAJOR. Os outros tipos (`docs`, `chore`, `ci`...) não geram release. A primeira versão parte de `v2.0.0`.
+2. **Build:** carimba a versão em `project.godot` e `export_presets.cfg`, roda os testes de novo e gera `BeanClicker-<versão>-windows.zip`.
+3. **Staging:** o `.zip` fica disponível nos *Artifacts* da execução para a equipe testar.
+4. **Production:** espera a aprovação de @RuanVMartins em *Review deployments*. Aprovado, cria a tag `vX.Y.Z` no commit e a GitHub Release com as notas geradas pelos títulos dos PRs e o registro de quem aprovou.
+
+### 6.1 Rollback
+
+Quando uma release dá problema em produção, o workflow [`rollback.yml`](../.github/workflows/rollback.yml) (Actions → Rollback → Run workflow) recebe a tag de uma Release anterior e, depois da aprovação no environment `production`, marca essa Release como **Latest**. A `main` não é alterada: a correção definitiva vem depois, por Issue e PR, como qualquer mudança. Todo rollback deve ter uma Issue de incidente (template **Incidente**).
 
 ## 7. Controle de Mudanças
 
@@ -142,6 +157,6 @@ O histórico do GitHub (commits, PRs, aprovações, execuções do Actions e *de
 ## 10. Marcos
 
 - [x] Repositório organizado, PGC publicado e `main` protegida (Aula 1)
-- [ ] Pipeline de CI com build do Godot (Aula 2)
-- [ ] Pipeline de CD com `staging` e `production` (Aula 3)
+- [x] Pipeline de CI com testes e build do Godot (Aula 2)
+- [x] Pipeline de CD com `staging`, `production` e rollback (Aula 3)
 - [ ] Primeira release automatizada `v2.1.0`
