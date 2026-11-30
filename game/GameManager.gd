@@ -73,6 +73,7 @@ var bailout_timer: float = 0.0
 var total_clicks: int = 0
 var play_time: float = 0.0
 var last_save_unix: float = 0.0
+var save_game_version: String = ""   # versão do jogo que gravou o save carregado
 
 # Tutorial ("Integração de novos colaboradores")
 var tutorial_step: int = 0

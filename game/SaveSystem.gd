@@ -17,6 +17,7 @@ static func save_game() -> bool:
 	var gm = _node("GameManager")
 	var data := {
 		"version": SAVE_VERSION,
+		"game_version": GameData.game_version(),
 		"saved_at": Time.get_unix_time_from_system(),
 		"coins": gm.coins,
 		"lifetime_earned": gm.lifetime_earned,
@@ -78,6 +79,10 @@ static func load_game() -> bool:
 		d = _migrate_v2(d)
 
 	var gm = _node("GameManager")
+	gm.save_game_version = str(d.get("game_version", "desconhecida"))
+	if is_newer_version(gm.save_game_version, GameData.game_version()):
+		# Acontece depois de um rollback: o save foi gravado por uma Release mais nova.
+		push_warning("SaveSystem: save gravado pela %s, rodando a %s." % [gm.save_game_version, GameData.game_version()])
 	gm.coins = float(d.get("coins", 0.0))
 	gm.lifetime_earned = float(d.get("lifetime_earned", 0.0))
 	gm.run_earned = float(d.get("run_earned", 0.0))
@@ -123,6 +128,31 @@ static func load_game() -> bool:
 
 	gm.recalculate()
 	return true
+
+
+## true se `a` for uma versão SemVer maior que `b` ("v2.1.0" > "v2.0.1").
+## Versões sem número (ex.: "dev", "desconhecida") nunca são consideradas maiores.
+static func is_newer_version(a: String, b: String) -> bool:
+	var va := _semver(a)
+	var vb := _semver(b)
+	if va.is_empty() or vb.is_empty():
+		return false
+	for i in range(3):
+		if va[i] != vb[i]:
+			return va[i] > vb[i]
+	return false
+
+
+static func _semver(v: String) -> Array:
+	var parts := v.strip_edges().trim_prefix("v").split(".")
+	if parts.size() != 3:
+		return []
+	var out: Array = []
+	for p in parts:
+		if not p.is_valid_int():
+			return []
+		out.append(int(p))
+	return out
 
 
 ## Converte o formato v2 (arrays de {id,count}, Grãos Celestiais) para v3.
