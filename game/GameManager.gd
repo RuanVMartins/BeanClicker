@@ -32,6 +32,8 @@ const AUTOSAVE_INTERVAL: float = 30.0
 const BETS_UPGRADE_COST: float = 1000.0
 const BAILOUT_COOLDOWN: float = 600.0
 const REPOSSESSION_RATE: float = 0.5   # Penhora avalia cada estrutura em 50% do preço
+const WHOLESALE_MIN_AMOUNT: int = 10    # Preço de atacado: a partir de 10 unidades numa compra só...
+const WHOLESALE_RATE: float = 0.95      # ...o total sai com 5% de desconto
 
 # ══════════════════════════════════════
 # ESTADO
@@ -251,11 +253,15 @@ func get_building_price(index: int) -> float:
 
 
 ## Preço de comprar `amount` unidades de uma vez (soma da PG 1.15^n).
+## Compras de WHOLESALE_MIN_AMOUNT ou mais saem com o desconto de atacado.
 func get_bulk_price(index: int, amount: int) -> float:
 	var b: Dictionary = buildings[index]
 	var base: float = float(b["base_price"]) * pow(1.15, float(b["count"]))
 	var total: float = base * (pow(1.15, float(amount)) - 1.0) / 0.15
-	return ceil(total * _building_discount())
+	total *= _building_discount()
+	if amount >= WHOLESALE_MIN_AMOUNT:
+		total *= WHOLESALE_RATE
+	return ceil(total)
 
 
 ## Quantas unidades cabem no saldo atual (para o modo "MAX").
@@ -267,6 +273,9 @@ func get_max_affordable(index: int) -> int:
 	var n: int = maxi(1, int(floor(log(coins * 0.15 / base + 1.0) / log(1.15))))
 	while n > 0 and not can_afford(get_bulk_price(index, n)):
 		n -= 1
+	# A estimativa acima ignora o atacado; com o desconto às vezes cabem mais unidades.
+	while can_afford(get_bulk_price(index, n + 1)):
+		n += 1
 	return n
 
 
