@@ -1,0 +1,43 @@
+name: Incidente em produção
+description: Defeito grave numa Release publicada, que pede rollback ou correção urgente
+title: 'incidente: '
+labels: ['incidente']
+body:
+  - type: textarea
+    id: defeito
+    attributes:
+      label: Defeito encontrado
+      description: O que está acontecendo para quem baixou o jogo e como reproduzir
+    validations:
+      required: true
+  - type: input
+    id: versao
+    attributes:
+      label: Versão afetada
+      placeholder: 'v2.1.1'
+    validations:
+      required: true
+  - type: textarea
+    id: decisao
+    attributes:
+      label: Decisão tomada
+      description: Rollback para qual tag (link da execução do workflow Rollback) ou correção direta
+    validations:
+      required: true
+  - type: input
+    id: aprovacao
+    attributes:
+      label: Quem aprovou e quando
+      description: Aprovação no environment production
+    validations:
+      required: true
+  - type: textarea
+    id: plano
+    attributes:
+      label: Plano para corrigir a main
+      placeholder: |
+        - [ ] Abrir Issue/PR fix/<issue>-<descricao> com teste que reproduz o defeito
+        - [ ] Nova release vX.Y.Z pelo CD
+        - [ ] Encerrar o incidente
+    validations:
+      required: true

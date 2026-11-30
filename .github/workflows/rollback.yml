@@ -1,0 +1,82 @@
+# Rollback (PGC, seção 6.1)
+# Volta a versão oficial para uma Release que já existe, sem mexer no histórico da main.
+# A Release escolhida passa a ser a "Latest" (é a que os jogadores baixam).
+# Passa pelo environment production, então precisa da mesma aprovação de um deploy.
+name: Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag da Release que deve voltar a ser a oficial (ex.: v2.1.0)"
+        required: true
+        type: string
+      motivo:
+        description: "Motivo (link da Issue de incidente, se já existir)"
+        required: false
+        type: string
+
+concurrency:
+  group: producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    name: Validar tag
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+    outputs:
+      atual: ${{ steps.check.outputs.atual }}
+    steps:
+      - name: A tag existe e tem Release?
+        id: check
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Tag '$TAG' fora do padrão vX.Y.Z"
+            exit 1
+          fi
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            echo "::error::Não existe Release para a tag $TAG"
+            exit 1
+          fi
+          atual=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>/dev/null || echo "nenhuma")
+          echo "atual=$atual" >> "$GITHUB_OUTPUT"
+          echo "Versão oficial hoje: $atual -> pedida: $TAG"
+          if [ "$atual" = "$TAG" ]; then
+            echo "::warning::$TAG já é a Latest; a execução só registra a decisão."
+          fi
+
+  production:
+    name: Production (trocar a Latest)
+    needs: validar
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ inputs.tag }}
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      ATUAL: ${{ needs.validar.outputs.atual }}
+      MOTIVO: ${{ inputs.motivo }}
+    steps:
+      - name: Marcar a Release como Latest
+        run: |
+          gh release edit "$TAG" --latest
+          nova=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          echo "Latest agora: $nova"
+          test "$nova" = "$TAG"
+          {
+            echo "### Rollback concluído"
+            echo "| Antes | Depois | Pedido por | Motivo |"
+            echo "| --- | --- | --- | --- |"
+            echo "| $ATUAL | **$TAG** | @$GITHUB_ACTOR | ${MOTIVO:-não informado} |"
+          } >> "$GITHUB_STEP_SUMMARY"

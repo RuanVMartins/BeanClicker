@@ -1,0 +1,190 @@
+# Entrega Contínua (PGC, seções 6 e 8)
+# Todo merge na main passa por aqui. Só feat e fix geram uma nova baseline:
+#   fix  -> PATCH (v2.1.0 -> v2.1.1)
+#   feat -> MINOR (v2.1.1 -> v2.2.0)
+#   ! ou BREAKING CHANGE -> MAJOR
+# docs, chore, ci, refactor etc. não geram release.
+# Fluxo: build -> staging (equipe testa) -> production (aprovação do responsável de GCS) -> tag + Release.
+name: CD
+
+on:
+  push:
+    branches: [main]
+
+# Um deploy por vez; o Rollback usa o mesmo grupo para não atropelar uma entrega.
+concurrency:
+  group: producao
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  VERSAO_INICIAL: v2.0.0   # versão do jogo antes do pipeline (PGC 3.3)
+
+jobs:
+  versao:
+    name: Calcular versão (SemVer)
+    runs-on: ubuntu-latest
+    outputs:
+      gerar: ${{ steps.calc.outputs.gerar }}
+      versao: ${{ steps.calc.outputs.versao }}
+      anterior: ${{ steps.calc.outputs.anterior }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Ler o tipo do commit e a última tag
+        id: calc
+        run: |
+          titulo=$(git log -1 --format=%s "$GITHUB_SHA")
+          corpo=$(git log -1 --format=%b "$GITHUB_SHA")
+          anterior=$(git tag --list 'v*' --sort=-v:refname | head -n1)
+          anterior=${anterior:-$VERSAO_INICIAL}
+          echo "Commit: $titulo"
+          echo "Última versão: $anterior"
+
+          IFS=. read -r major minor patch <<< "${anterior#v}"
+          if [[ "$titulo" =~ ^[a-z]+(\([a-z0-9-]+\))?!: ]] || grep -q "BREAKING CHANGE" <<< "$corpo"; then
+            major=$((major + 1)); minor=0; patch=0
+          elif [[ "$titulo" =~ ^feat(\([a-z0-9-]+\))?: ]]; then
+            minor=$((minor + 1)); patch=0
+          elif [[ "$titulo" =~ ^fix(\([a-z0-9-]+\))?: ]]; then
+            patch=$((patch + 1))
+          else
+            echo "Commit não é feat nem fix: nenhuma baseline nova."
+            echo "gerar=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          versao="v${major}.${minor}.${patch}"
+          echo "Nova versão: $versao"
+          echo "gerar=true" >> "$GITHUB_OUTPUT"
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          echo "anterior=$anterior" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Versão calculada"
+            echo "| Commit | Anterior | Nova |"
+            echo "| --- | --- | --- |"
+            echo "| \`$titulo\` | $anterior | **$versao** |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build ${{ needs.versao.outputs.versao }} (Windows)
+    needs: versao
+    if: needs.versao.outputs.gerar == 'true'
+    runs-on: ubuntu-latest
+    env:
+      VERSAO: ${{ needs.versao.outputs.versao }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/preparar-godot
+        with:
+          templates: "true"
+
+      - name: Carimbar a versão no projeto
+        run: |
+          numero=${VERSAO#v}
+          if grep -q '^config/version=' game/project.godot; then
+            sed -i "s/^config\/version=.*/config\/version=\"$numero\"/" game/project.godot
+          else
+            sed -i "/^config\/name=/a config\/version=\"$numero\"" game/project.godot
+          fi
+          sed -i "s/^application\/file_version=.*/application\/file_version=\"$numero.0\"/" game/export_presets.cfg
+          sed -i "s/^application\/product_version=.*/application\/product_version=\"$numero.0\"/" game/export_presets.cfg
+          grep -E "config/version|_version=" game/project.godot game/export_presets.cfg
+
+      - name: Testes antes de empacotar
+        run: |
+          set -o pipefail
+          godot --headless --path game --import > /dev/null 2>&1 || true
+          godot --headless --path game --script res://tests/run_tests.gd
+
+      - name: Exportar e empacotar
+        run: |
+          mkdir -p builds/BeanClicker
+          godot --headless --path game --export-release "Windows Desktop" "$GITHUB_WORKSPACE/builds/BeanClicker/BeanClicker.exe"
+          test -s builds/BeanClicker/BeanClicker.exe
+          cd builds && zip -r "BeanClicker-${VERSAO#v}-windows.zip" BeanClicker
+          ls -la
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ needs.versao.outputs.versao }}
+          path: builds/BeanClicker-*-windows.zip
+          retention-days: 30
+
+  staging:
+    name: Staging
+    needs: [versao, build]
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ needs.versao.outputs.versao }}
+
+      - name: Disponibilizar build para a equipe testar
+        env:
+          VERSAO: ${{ needs.versao.outputs.versao }}
+        run: |
+          ls -la
+          {
+            echo "### Build $VERSAO em staging"
+            echo "Baixe o .zip em **Artifacts** desta execução e teste antes de aprovar a produção."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    name: Production (Release)
+    needs: [versao, staging]
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.versao.outputs.versao }}
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSAO: ${{ needs.versao.outputs.versao }}
+      ANTERIOR: ${{ needs.versao.outputs.anterior }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ needs.versao.outputs.versao }}
+
+      - name: Registrar quem aprovou
+        run: |
+          # O job só começa depois da aprovação, então o horário daqui é o da liberação.
+          quem=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/approvals" \
+            --jq '[.[] | select(any(.environments[]; .name == "production"))] | last | .user.login // empty' 2>/dev/null || true)
+          quando=$(TZ=America/Sao_Paulo date +'%d/%m/%Y %H:%M (horário de Brasília)')
+          if [ -n "$quem" ]; then
+            aprovacao="@$quem em $quando"
+          else
+            aprovacao="sem revisor obrigatório no environment ($quando)"
+          fi
+          echo "APROVACAO=$aprovacao" >> "$GITHUB_ENV"
+          echo "Aprovado para produção por: $aprovacao"
+
+      - name: Criar tag e Release
+        run: |
+          {
+            echo "Baseline gerada pelo pipeline de CD a partir do commit $GITHUB_SHA."
+            echo
+            echo "- Execução do pipeline: $GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID"
+            echo "- Aprovação em production: $APROVACAO"
+            echo
+          } > notas.md
+          args=(--generate-notes --notes-file notas.md --latest)
+          [ "$ANTERIOR" != "$VERSAO_INICIAL" ] && args+=(--notes-start-tag "$ANTERIOR")
+          gh release create "$VERSAO" BeanClicker-*-windows.zip \
+            --target "$GITHUB_SHA" \
+            --title "BeanClicker $VERSAO" \
+            "${args[@]}"
+          echo "### Release $VERSAO publicada" >> "$GITHUB_STEP_SUMMARY"

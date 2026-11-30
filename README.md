@@ -23,13 +23,14 @@ BeanClicker/
 │   ├── casino/            # um script por mini-jogo (herdam CasinoGame)
 │   ├── data/              # GameData.gd: números de balanceamento e textos
 │   ├── ui/                # painéis de interface e tema visual (UIKit)
+│   ├── tests/             # testes automatizados (rodam no CI)
 │   └── images/, *.mp3     # sprites e sons
 ├── docs/
 │   ├── PGC_BeanClicker.md # Plano de Gerenciamento de Configuração
 │   ├── GDD_BeanClicker.md # Game Design Document (versão editável)
 │   ├── GDD_BeanClicker.pdf
 │   └── screenshots/       # capturas das telas
-├── .github/               # template de PR, CODEOWNERS e templates de Issue
+├── .github/               # workflows (CI/CD/Rollback), templates de PR e Issue, CODEOWNERS
 ├── .gitignore
 └── .gitattributes
 ```
@@ -51,18 +52,22 @@ O save fica em `%APPDATA%\Godot\app_userdata\BeanClicker\beanclicker_save.json` 
 
 ## Como testar
 
-O projeto ainda não tem testes automatizados (previstos no PGC, seção 5). Hoje o teste é manual:
+Os testes automatizados ficam em `game/tests/` e rodam sem abrir a janela do jogo:
 
-- rodar o jogo (F5) e verificar a tela principal, a loja, o cassino (7 jogos), o crédito e a Falência;
-- conferir no painel **Output** do Godot que não há erros de script;
-- fechar e reabrir o jogo para validar o autosave.
+```bash
+godot --headless --path game --script res://tests/run_tests.gd
+```
+
+O que não dá para automatizar continua manual: rodar o jogo (F5), passar pela loja, cassino, crédito e Falência, olhar o painel **Output** e fechar/reabrir para conferir o autosave.
+
+No GitHub Actions, o **CI** roda os testes e um build de teste em todo PR; o **CD** calcula a versão (SemVer), passa por `staging` e, com a aprovação em `production`, publica a Release; o **Rollback** volta a versão oficial para uma Release anterior. Detalhes nas seções 5 e 6 do [PGC](docs/PGC_BeanClicker.md).
 
 ## Como contribuir
 
 1. Abra uma **Issue** (templates de Funcionalidade ou Defeito).
 2. Crie uma branch `feature/<issue>-<descricao>` (ou `fix/...`).
 3. Faça commits no padrão **Conventional Commits** (`feat(casino): adiciona roleta`).
-4. Abra um **Pull Request** para a `main`. A `main` é protegida: só recebe mudanças por PR com **1 aprovação** do par de revisão (merge por *squash*).
+4. Abra um **Pull Request** para a `main`. A `main` é protegida: só recebe mudanças por PR com **CI verde** e **1 aprovação** do par de revisão (merge por *squash*).
 
 ## Controles
 

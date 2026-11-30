@@ -1,0 +1,93 @@
+# Integração Contínua (PGC, seção 5)
+# Roda em todo PR para a main. O merge só deve acontecer com tudo verde.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  convencoes:
+    name: Convenções (branch, título e Issue)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Conferir nomenclatura do PGC (seção 4.2)
+        env:
+          TITULO: ${{ github.event.pull_request.title }}
+          BRANCH: ${{ github.head_ref }}
+          CORPO: ${{ github.event.pull_request.body }}
+        run: |
+          erro=0
+          if [[ ! "$BRANCH" =~ ^(feature|fix)/[0-9]+-[a-z0-9-]+$ && ! "$BRANCH" =~ ^dependabot/ ]]; then
+            echo "::error::Branch '$BRANCH' fora do padrão feature/<issue>-<descricao> ou fix/<issue>-<descricao>"
+            erro=1
+          fi
+          if [[ ! "$TITULO" =~ ^(feat|fix|docs|chore|refactor|test|ci|perf|style|build)(\([a-z0-9-]+\))?!?:\ .+ ]]; then
+            echo "::error::Título '$TITULO' não segue Conventional Commits (ex.: feat(cassino): adiciona roleta)"
+            erro=1
+          fi
+          if ! grep -qiE '(closes|fixes|resolves) #[0-9]+' <<< "$CORPO"; then
+            echo "::error::A descrição do PR precisa ligar a Issue com 'Closes #<numero>'"
+            erro=1
+          fi
+          [ "$erro" -eq 0 ] && echo "Branch, título e Issue conferem com o PGC."
+          exit $erro
+
+  testes:
+    name: Testes automatizados (Godot headless)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/preparar-godot
+
+      - name: Importar o projeto (falha se algum script não compilar)
+        run: |
+          godot --headless --path game --import 2>&1 | tee import.log
+          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" import.log; then
+            echo "::error::Erro de script ao abrir o projeto"
+            exit 1
+          fi
+
+      - name: Rodar testes
+        run: |
+          set -o pipefail
+          godot --headless --path game --script res://tests/run_tests.gd 2>&1 | tee testes.log
+          if grep -q "SCRIPT ERROR" testes.log; then
+            echo "::error::Erro de script durante os testes"
+            exit 1
+          fi
+
+  build:
+    name: Build de teste (Windows)
+    needs: testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/preparar-godot
+        with:
+          templates: "true"
+
+      - name: Exportar
+        run: |
+          mkdir -p builds
+          godot --headless --path game --import > /dev/null 2>&1 || true
+          godot --headless --path game --export-release "Windows Desktop" "$GITHUB_WORKSPACE/builds/BeanClicker.exe"
+          test -s builds/BeanClicker.exe
+          ls -la builds
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BeanClicker-pr-${{ github.event.pull_request.number || github.run_number }}-windows
+          path: builds/BeanClicker.exe
+          retention-days: 7
