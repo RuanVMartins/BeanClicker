@@ -4,6 +4,22 @@ extends RefCounted
 ## Separar dados de lógica deixa o balanceamento editável num lugar só.
 
 # ══════════════════════════════════════
+# VERSÃO
+# O CD carimba application/config/version no build (ex.: "2.0.1").
+# Rodando pelo editor não há carimbo, então aparece "dev".
+# ══════════════════════════════════════
+static func game_version() -> String:
+	return version_label(str(ProjectSettings.get_setting("application/config/version", "")))
+
+
+static func version_label(raw: String) -> String:
+	raw = raw.strip_edges()
+	if raw.is_empty():
+		return "dev"
+	return raw if raw.begins_with("v") else "v" + raw
+
+
+# ══════════════════════════════════════
 # ESTRUTURAS (produção passiva)
 # Curva de preço: base * 1.15^n  |  razão preço/CPS cresce ~10x por tier
 # ══════════════════════════════════════

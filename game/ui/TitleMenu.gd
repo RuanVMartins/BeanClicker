@@ -125,7 +125,7 @@ func _build() -> void:
 		_show(_main_page))
 
 	_credits_page = _page()
-	_credits_page.add_child(UIKit.label("Projeto PAC · Godot 4.7", 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
+	_credits_page.add_child(UIKit.label("Projeto PAC · %s · Godot 4.7" % GameData.game_version(), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_CENTER))
 	var team := [
 		["Abner", "Game design e balanceamento"],
 		["Athos", "Engenharia e sistema de save"],
@@ -149,7 +149,7 @@ func _build() -> void:
 	_menu_button(_confirm_page, "APAGAR E COMEÇAR", "danger", _confirm_new_game)
 	_menu_button(_confirm_page, "CANCELAR", "ghost", func(): _show(_main_page))
 
-	_root_box.add_child(UIKit.label("v2.1 · ESC abre este menu durante o jogo", 10, UIKit.DIM, HORIZONTAL_ALIGNMENT_CENTER))
+	_root_box.add_child(UIKit.label("%s · ESC abre este menu durante o jogo" % GameData.game_version(), 10, UIKit.DIM, HORIZONTAL_ALIGNMENT_CENTER))
 	_show(_main_page)
 
 
